@@ -48,7 +48,11 @@ def critic(question, answer_text, results):
     Cheap rule first: a real answer must cite at least one passage.
     Then the LLM checks that the answer is supported by the passages.
     """
-    if answer_text.strip() == NOT_FOUND:
+    if answer_text.strip().startswith(NOT_FOUND):
+        # A refusal is honest only if the search found nothing close.
+        best_score = results[0][1] if results else 0.0
+        if best_score >= 0.45:
+            return False, f"refused although a similar passage exists (score {best_score:.2f})"
         return True, "honest 'not found' answer"
     if not re.search(r"\[\d+\]", answer_text):
         return False, "no citations"
@@ -88,7 +92,7 @@ def run(question, retriever, k=4):
 
     query, text, results = question, "", []
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        results = retriever.search(query, k=k)
+        results = retriever.search(query, k=k + 2 * (attempt - 1))
         trace.append({"agent": "Retriever", "attempt": attempt, "query": query,
                       "result": [f"{c.source}/{c.section}" for c, _ in results]})
         text = ask(build_prompt(question, results), system=SYSTEM, temperature=0.0)
